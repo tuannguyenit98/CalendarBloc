@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Giữ âm báo và biểu tượng thông báo khi bản phát hành bật thu gọn tài nguyên (R8). -->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@raw/chuong_gio,@raw/chuong_chua,@raw/mo_go,@mipmap/ic_launcher,@drawable/*" />
