@@ -85,14 +85,14 @@ class EventTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final store = StoreScope.of(context);
     final e = occurrence.event;
-    final child = store.childById(e.childId);
+    final member = store.memberById(e.memberId);
     final oneOff = e.repeat == Repeat.none;
     final d = occurrence.date;
     final subtitle = [
       if (showDate) '${d.day}/${d.month}/${d.year}',
       e.timeLabel,
       if (e.repeat != Repeat.none) e.repeat.label.toLowerCase(),
-      if (child != null) child.name,
+      if (member != null) member.name,
       if (e.alarm) 'báo thức',
     ].join(' · ');
     return Card(
@@ -101,7 +101,7 @@ class EventTile extends StatelessWidget {
         leading: oneOff
             ? Checkbox(value: e.done, onChanged: (v) => store.setDone(e, v ?? false))
             : CircleAvatar(
-                backgroundColor: child?.color.withValues(alpha: 0.2) ?? Theme.of(context).colorScheme.primaryContainer,
+                backgroundColor: member?.color.withValues(alpha: 0.2) ?? Theme.of(context).colorScheme.primaryContainer,
                 child: Icon(_iconFor(e.kind), size: 20),
               ),
         title: Text(
@@ -109,8 +109,8 @@ class EventTile extends StatelessWidget {
           style: e.done ? const TextStyle(decoration: TextDecoration.lineThrough) : null,
         ),
         subtitle: Text(subtitle),
-        trailing: child != null
-            ? Container(width: 10, height: 10, decoration: BoxDecoration(color: child.color, shape: BoxShape.circle))
+        trailing: member != null
+            ? Container(width: 10, height: 10, decoration: BoxDecoration(color: member.color, shape: BoxShape.circle))
             : null,
         onTap: () => openEventEditor(context, event: e),
       ),
@@ -120,7 +120,7 @@ class EventTile extends StatelessWidget {
   static IconData _iconFor(EventKind k) => switch (k) {
         EventKind.personal => Icons.event_note,
         EventKind.gio => Icons.local_florist_outlined,
-        EventKind.child => Icons.child_care,
+        EventKind.family => Icons.family_restroom,
         EventKind.vaccine => Icons.vaccines_outlined,
       };
 }

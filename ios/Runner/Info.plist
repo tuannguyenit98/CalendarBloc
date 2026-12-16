@@ -6,6 +6,8 @@
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
 	<string>Lịch Bloc</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Chọn ảnh làm nền phía sau tờ lịch trên màn hình khóa.</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>

@@ -1,4 +1,4 @@
-// Kho dữ liệu của app: sự kiện, ghi chú, con, cài đặt tờ lịch.
+// Kho dữ liệu của app: sự kiện, ghi chú, người trong gia đình, cài đặt tờ lịch.
 // Lưu thành một file JSON trong thư mục Application Support, đọc được cả khi
 // app chạy ngầm (vẽ tờ lịch lúc 0h).
 
@@ -21,7 +21,7 @@ class AppStore extends ChangeNotifier {
   final File? _file;
   final List<EventItem> events = [];
   final Map<String, DayNote> notes = {};
-  final List<Child> children = [];
+  final List<FamilyMember> members = [];
   SheetStyle sheetStyle = const SheetStyle();
 
   /// In nhắc nhở trong ngày lên tờ lịch.
@@ -57,9 +57,11 @@ class AppStore extends ChangeNotifier {
       final note = DayNote.fromJson(n as Map<String, dynamic>);
       notes[dateKey(note.date)] = note;
     }
-    children
+    // Bản cũ chỉ lưu hồ sơ con, dưới khóa 'children'.
+    members
       ..clear()
-      ..addAll((j['children'] as List? ?? []).map((e) => Child.fromJson(e as Map<String, dynamic>)));
+      ..addAll((j['members'] as List? ?? j['children'] as List? ?? [])
+          .map((e) => FamilyMember.fromJson(e as Map<String, dynamic>)));
     final s = j['sheet'] as Map<String, dynamic>?;
     if (s != null) {
       sheetStyle = const SheetStyle().copyWith(
@@ -67,6 +69,7 @@ class AppStore extends ChangeNotifier {
         showQuote: s['showQuote'] as bool?,
         verticalBias: (s['verticalBias'] as num?)?.toDouble(),
         background: s['background'] == null ? null : Color(s['background'] as int),
+        photoPath: _photoPathFor(s['photo'] as String?),
       );
       remindersOnSheet = s['reminders'] as bool? ?? true;
     }
@@ -76,12 +79,13 @@ class AppStore extends ChangeNotifier {
         'version': 1,
         'events': events.map((e) => e.toJson()).toList(),
         'notes': notes.values.where((n) => !n.isEmpty).map((n) => n.toJson()).toList(),
-        'children': children.map((c) => c.toJson()).toList(),
+        'members': members.map((m) => m.toJson()).toList(),
         'sheet': {
           'showHan': sheetStyle.showHan,
           'showQuote': sheetStyle.showQuote,
           'verticalBias': sheetStyle.verticalBias,
           'background': sheetStyle.background.toARGB32(),
+          if (sheetStyle.photoPath != null) 'photo': _baseName(sheetStyle.photoPath!),
           'reminders': remindersOnSheet,
         },
       };
@@ -169,30 +173,43 @@ class AppStore extends ChangeNotifier {
     await _changed();
   }
 
-  // ---------- Con ----------
+  // ---------- Gia đình ----------
 
-  Future<void> addChild(Child c, {bool withVaccines = true}) async {
-    children.add(c);
-    if (withVaccines) events.addAll(vaccineEventsFor(c, newId));
+  /// Người trong nhà theo thứ tự: ông bà, bố mẹ, các con (lớn trước), người thân khác.
+  List<FamilyMember> get sortedMembers => [...members]..sort((a, b) {
+      final byRole = a.role.index.compareTo(b.role.index);
+      if (byRole != 0) return byRole;
+      final ab = a.birthDate, bb = b.birthDate;
+      if (ab == null || bb == null) return (ab == null ? 1 : 0) - (bb == null ? 1 : 0);
+      return ab.compareTo(bb);
+    });
+
+  /// Các con, dùng cho lịch tiêm.
+  Iterable<FamilyMember> get childMembers => members.where((m) => m.role.isChild);
+
+  /// Thêm người. Con có ngày sinh thì có thể tự tạo lịch tiêm chủng.
+  Future<void> addMember(FamilyMember m, {bool withVaccines = true}) async {
+    members.add(m);
+    if (withVaccines && m.role.isChild && m.birthDate != null) events.addAll(vaccineEventsFor(m, newId));
     await _changed();
   }
 
-  Future<void> updateChild(Child c) async {
-    final i = children.indexWhere((x) => x.id == c.id);
-    if (i >= 0) children[i] = c;
+  Future<void> updateMember(FamilyMember m) async {
+    final i = members.indexWhere((x) => x.id == m.id);
+    if (i >= 0) members[i] = m;
     await _changed();
   }
 
-  Future<void> deleteChild(String id) async {
-    children.removeWhere((c) => c.id == id);
-    events.removeWhere((e) => e.childId == id);
+  Future<void> deleteMember(String id) async {
+    members.removeWhere((m) => m.id == id);
+    events.removeWhere((e) => e.memberId == id);
     await _changed();
   }
 
-  Child? childById(String? id) {
+  FamilyMember? memberById(String? id) {
     if (id == null) return null;
-    for (final c in children) {
-      if (c.id == id) return c;
+    for (final m in members) {
+      if (m.id == id) return m;
     }
     return null;
   }
@@ -207,5 +224,54 @@ class AppStore extends ChangeNotifier {
   Future<void> setRemindersOnSheet(bool on) async {
     remindersOnSheet = on;
     await _changed();
+  }
+
+  // ---------- Ảnh nền màn hình khóa ----------
+  //
+  // Ảnh được chép vào cùng thư mục với lich_bloc.json; JSON chỉ lưu tên file,
+  // vì trên iOS đường dẫn thư mục của app có thể đổi sau khi cập nhật.
+
+  static String _baseName(String path) => path.split(Platform.pathSeparator).last;
+
+  String? _photoPathFor(String? name) {
+    final f = _file;
+    if (name == null || f == null) return null;
+    return '${f.parent.path}/$name';
+  }
+
+  /// Chép ảnh [sourcePath] (vừa chọn từ thư viện) vào thư mục của app và dùng
+  /// làm nền phía sau tờ lịch. Ảnh cũ (nếu có) bị xóa.
+  Future<void> setSheetPhoto(String sourcePath) async {
+    final f = _file;
+    if (f == null) return;
+    await f.parent.create(recursive: true);
+    final dot = sourcePath.lastIndexOf('.');
+    final ext = dot > sourcePath.lastIndexOf(Platform.pathSeparator) ? sourcePath.substring(dot).toLowerCase() : '.jpg';
+    // Tên mới mỗi lần chọn, để ảnh tờ lịch vẽ sẵn biết phải vẽ lại.
+    final name = 'sheet_photo_${DateTime.now().microsecondsSinceEpoch}$ext';
+    final copy = await File(sourcePath).copy('${f.parent.path}/$name');
+    final old = sheetStyle.photoPath;
+    sheetStyle = sheetStyle.copyWith(photoPath: copy.path);
+    await _changed();
+    await _deletePhoto(old);
+  }
+
+  /// Bỏ ảnh nền, quay về màu nền.
+  Future<void> clearSheetPhoto() async {
+    final old = sheetStyle.photoPath;
+    if (old == null) return;
+    sheetStyle = sheetStyle.copyWith(clearPhoto: true);
+    await _changed();
+    await _deletePhoto(old);
+  }
+
+  Future<void> _deletePhoto(String? path) async {
+    if (path == null) return;
+    try {
+      final file = File(path);
+      if (await file.exists()) await file.delete();
+    } catch (e) {
+      debugPrint('Không xóa được ảnh nền cũ: $e');
+    }
   }
 }

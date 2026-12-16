@@ -1,4 +1,4 @@
-// Gia đình: hồ sơ các con, lịch tiêm và việc của từng bé.
+// Gia đình: ông bà, bố mẹ, các con và người thân; việc của từng người, lịch tiêm của các con.
 
 import 'package:flutter/material.dart';
 
@@ -10,12 +10,15 @@ import 'app_sync.dart';
 import 'day_page.dart';
 import 'event_editor.dart';
 
-const childColors = [
+const memberColors = [
   Color(0xFF378ADD),
   Color(0xFFD4537E),
   Color(0xFF1D9E75),
   Color(0xFFBA7517),
   Color(0xFF7F77DD),
+  Color(0xFFC0392B),
+  Color(0xFF5D6D7E),
+  Color(0xFF8E6C3A),
 ];
 
 String ageText(DateTime birth, DateTime now) {
@@ -26,6 +29,12 @@ String ageText(DateTime birth, DateTime now) {
   return '${months ~/ 12} tuổi';
 }
 
+/// "Sinh 12/3/1950 (âm 24/1)".
+String birthText(DateTime birth) {
+  final l = solarToLunar(birth);
+  return 'Sinh ${birth.day}/${birth.month}/${birth.year} (âm ${l.day}/${l.month}${l.isLeapMonth ? ' nhuận' : ''})';
+}
+
 class FamilyPage extends StatelessWidget {
   const FamilyPage({super.key});
 
@@ -33,46 +42,65 @@ class FamilyPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final store = StoreScope.of(context);
     final now = DateTime.now();
+    final groups = <String, List<FamilyMember>>{};
+    for (final m in store.sortedMembers) {
+      groups.putIfAbsent(m.role.group, () => []).add(m);
+    }
     return Scaffold(
       appBar: AppBar(title: const Text('Gia đình')),
       floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => showChildDialog(context),
+        onPressed: () => showMemberDialog(context),
         icon: const Icon(Icons.person_add_alt),
-        label: const Text('Thêm con'),
+        label: const Text('Thêm người'),
       ),
-      body: store.children.isEmpty
+      body: store.members.isEmpty
           ? const Padding(
               padding: EdgeInsets.all(24),
               child: Text(
-                'Thêm hồ sơ cho từng bé: app tự tạo lịch tiêm chủng từ ngày sinh và nhắc trước 1 ngày. '
-                'Việc của mỗi bé có màu riêng trên lịch.',
+                'Thêm ông bà, bố mẹ, các con và người thân. Việc của mỗi người có màu riêng trên lịch. '
+                'Với các con, app tự tạo lịch tiêm chủng từ ngày sinh và nhắc trước 1 ngày.',
               ),
             )
           : ListView(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 96),
               children: [
-                for (final c in store.children)
-                  Card(
-                    child: ListTile(
-                      leading: CircleAvatar(
-                        backgroundColor: c.color,
-                        child: Text(c.name.characters.first.toUpperCase(), style: const TextStyle(color: Colors.white)),
-                      ),
-                      title: Text(c.name),
-                      subtitle: Text('${ageText(c.birthDate, now)} · ${_nextVaccineText(store, c, now)}'),
-                      trailing: const Icon(Icons.chevron_right),
-                      onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => ChildPage(childId: c.id))),
-                    ),
+                for (final g in groups.entries) ...[
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(4, 12, 4, 4),
+                    child: Text(g.key, style: Theme.of(context).textTheme.titleSmall),
                   ),
+                  for (final m in g.value)
+                    Card(
+                      child: ListTile(
+                        leading: CircleAvatar(
+                          backgroundColor: m.color,
+                          child: Text(m.name.characters.first.toUpperCase(), style: const TextStyle(color: Colors.white)),
+                        ),
+                        title: Text(m.name),
+                        subtitle: _subtitle(store, m, now).isEmpty ? null : Text(_subtitle(store, m, now)),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () =>
+                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => MemberPage(memberId: m.id))),
+                      ),
+                    ),
+                ],
               ],
             ),
     );
   }
 
-  static String _nextVaccineText(AppStore store, Child c, DateTime now) {
-    final pending = store.events
-        .where((e) => e.childId == c.id && e.kind == EventKind.vaccine && !e.done)
-        .toList()
+  static String _subtitle(AppStore store, FamilyMember m, DateTime now) {
+    final birth = m.birthDate;
+    return [
+      // Tên đã là vai trò (ví dụ "Bà nội") thì không lặp lại.
+      if (m.name != m.role.label) m.role.label,
+      if (birth != null) ageText(birth, now),
+      if (m.role.isChild) _nextVaccineText(store, m),
+    ].join(' · ');
+  }
+
+  static String _nextVaccineText(AppStore store, FamilyMember m) {
+    final pending = store.events.where((e) => e.memberId == m.id && e.kind == EventKind.vaccine && !e.done).toList()
       ..sort((a, b) => a.startDate.compareTo(b.startDate));
     if (pending.isEmpty) return 'không còn mũi tiêm chờ';
     final d = pending.first.startDate;
@@ -80,50 +108,87 @@ class FamilyPage extends StatelessWidget {
   }
 }
 
-Future<void> showChildDialog(BuildContext context, {Child? child}) async {
+String _nameHint(FamilyRole role) => switch (role) {
+      FamilyRole.con => 'Bé An',
+      FamilyRole.khac => 'Cô Lan, chú Minh...',
+      _ => role.label,
+    };
+
+Future<void> showMemberDialog(BuildContext context, {FamilyMember? member}) async {
   final store = StoreScope.read(context);
-  final name = TextEditingController(text: child?.name ?? '');
-  var birth = child?.birthDate;
-  var color = child?.color ?? childColors[store.children.length % childColors.length];
+  final name = TextEditingController(text: member?.name ?? '');
+  var role = member?.role ?? FamilyRole.con;
+  var birth = member?.birthDate;
+  var color = member?.color ?? memberColors[store.members.length % memberColors.length];
   var withVaccines = true;
   String? error;
   await showDialog<void>(
     context: context,
     builder: (context) => StatefulBuilder(
       builder: (context, setState) => AlertDialog(
-        title: Text(child == null ? 'Thêm con' : 'Sửa hồ sơ'),
+        title: Text(member == null ? 'Thêm người' : 'Sửa thông tin'),
         content: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              Wrap(
+                spacing: 6,
+                runSpacing: 0,
+                children: [
+                  for (final r in FamilyRole.values)
+                    ChoiceChip(
+                      label: Text(r.label),
+                      selected: r == role,
+                      onSelected: (_) => setState(() {
+                        role = r;
+                        error = null;
+                      }),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 8),
               TextField(
                 controller: name,
-                autofocus: child == null,
-                decoration: const InputDecoration(labelText: 'Tên gọi', hintText: 'Bé An'),
+                decoration: InputDecoration(
+                  labelText: role.isChild || role == FamilyRole.khac ? 'Tên gọi' : 'Tên gọi (không bắt buộc)',
+                  hintText: _nameHint(role),
+                ),
               ),
               const SizedBox(height: 12),
-              OutlinedButton.icon(
-                icon: const Icon(Icons.cake_outlined),
-                label: Text(birth == null
-                    ? 'Chọn ngày sinh'
-                    : 'Sinh ${birth!.day}/${birth!.month}/${birth!.year} '
-                        '(âm ${solarToLunar(birth!).day}/${solarToLunar(birth!).month})'),
-                onPressed: () async {
-                  final d = await showDatePicker(
-                    context: context,
-                    initialDate: birth ?? DateTime.now(),
-                    firstDate: DateTime(2000),
-                    lastDate: DateTime.now().add(const Duration(days: 300)),
-                  );
-                  if (d != null) setState(() => birth = d);
-                },
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      icon: const Icon(Icons.cake_outlined),
+                      label: Text(birth == null
+                          ? (role.isChild ? 'Chọn ngày sinh' : 'Ngày sinh (không bắt buộc)')
+                          : birthText(birth!)),
+                      onPressed: () async {
+                        final d = await showDatePicker(
+                          context: context,
+                          initialDate: birth ?? (role.isChild ? DateTime.now() : DateTime(1960)),
+                          firstDate: DateTime(1900),
+                          lastDate: DateTime.now().add(const Duration(days: 300)),
+                        );
+                        if (d != null) setState(() => birth = d);
+                      },
+                    ),
+                  ),
+                  if (birth != null && !role.isChild)
+                    IconButton(
+                      tooltip: 'Bỏ ngày sinh',
+                      icon: const Icon(Icons.close),
+                      onPressed: () => setState(() => birth = null),
+                    ),
+                ],
               ),
               const SizedBox(height: 12),
               Wrap(
                 spacing: 8,
+                runSpacing: 8,
                 children: [
-                  for (final c in childColors)
+                  for (final c in memberColors)
                     GestureDetector(
                       onTap: () => setState(() => color = c),
                       child: CircleAvatar(
@@ -134,7 +199,7 @@ Future<void> showChildDialog(BuildContext context, {Child? child}) async {
                     ),
                 ],
               ),
-              if (child == null)
+              if (member == null && role.isChild)
                 CheckboxListTile(
                   contentPadding: EdgeInsets.zero,
                   value: withVaccines,
@@ -150,21 +215,29 @@ Future<void> showChildDialog(BuildContext context, {Child? child}) async {
           TextButton(onPressed: () => Navigator.pop(context), child: const Text('Hủy')),
           FilledButton(
             onPressed: () async {
-              if (name.text.trim().isEmpty || birth == null) {
-                setState(() => error = 'Nhập tên và chọn ngày sinh');
+              // Ông bà, bố mẹ không nhập tên thì gọi theo vai trò.
+              final typed = name.text.trim();
+              final finalName = typed.isNotEmpty || role.isChild || role == FamilyRole.khac ? typed : role.label;
+              if (finalName.isEmpty) {
+                setState(() => error = 'Nhập tên gọi');
                 return;
               }
-              if (child == null) {
-                await store.addChild(
-                  Child(id: AppStore.newId(), name: name.text.trim(), birthDate: birth!, color: color),
+              if (role.isChild && birth == null) {
+                setState(() => error = 'Chọn ngày sinh của bé');
+                return;
+              }
+              if (member == null) {
+                await store.addMember(
+                  FamilyMember(id: AppStore.newId(), name: finalName, role: role, birthDate: birth, color: color),
                   withVaccines: withVaccines,
                 );
               } else {
-                child
-                  ..name = name.text.trim()
-                  ..birthDate = birth!
+                member
+                  ..name = finalName
+                  ..role = role
+                  ..birthDate = birth
                   ..color = color;
-                await store.updateChild(child);
+                await store.updateMember(member);
               }
               if (context.mounted) Navigator.pop(context);
             },
@@ -176,36 +249,43 @@ Future<void> showChildDialog(BuildContext context, {Child? child}) async {
   );
 }
 
-class ChildPage extends StatelessWidget {
-  const ChildPage({super.key, required this.childId});
-  final String childId;
+class MemberPage extends StatelessWidget {
+  const MemberPage({super.key, required this.memberId});
+  final String memberId;
 
   @override
   Widget build(BuildContext context) {
     final store = StoreScope.of(context);
-    final child = store.childById(childId);
-    if (child == null) return const Scaffold(body: SizedBox.shrink());
+    final member = store.memberById(memberId);
+    if (member == null) return const Scaffold(body: SizedBox.shrink());
     final now = DateTime.now();
-    final vaccines = store.events.where((e) => e.childId == childId && e.kind == EventKind.vaccine).toList()
+    final birth = member.birthDate;
+    final vaccines = store.events.where((e) => e.memberId == memberId && e.kind == EventKind.vaccine).toList()
       ..sort((a, b) => a.startDate.compareTo(b.startDate));
-    final others = store.events.where((e) => e.childId == childId && e.kind != EventKind.vaccine).toList()
+    final others = store.events.where((e) => e.memberId == memberId && e.kind != EventKind.vaccine).toList()
       ..sort((a, b) => a.startDate.compareTo(b.startDate));
     final doneCount = vaccines.where((e) => e.done).length;
+    final showVaccines = member.role.isChild || vaccines.isNotEmpty;
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(child.name),
+        title: Text(member.name),
         actions: [
-          IconButton(icon: const Icon(Icons.edit_outlined), tooltip: 'Sửa hồ sơ', onPressed: () => showChildDialog(context, child: child)),
+          IconButton(
+              icon: const Icon(Icons.edit_outlined),
+              tooltip: 'Sửa thông tin',
+              onPressed: () => showMemberDialog(context, member: member)),
           IconButton(
             icon: const Icon(Icons.delete_outline),
-            tooltip: 'Xóa hồ sơ',
+            tooltip: 'Xóa',
             onPressed: () async {
               final ok = await showDialog<bool>(
                 context: context,
                 builder: (context) => AlertDialog(
-                  title: Text('Xóa hồ sơ ${child.name}?'),
-                  content: const Text('Lịch tiêm và mọi việc của bé cũng bị xóa.'),
+                  title: Text('Xóa ${member.name}?'),
+                  content: Text(showVaccines
+                      ? 'Lịch tiêm và mọi việc của ${member.name} cũng bị xóa.'
+                      : 'Mọi việc của ${member.name} cũng bị xóa.'),
                   actions: [
                     TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Hủy')),
                     TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('Xóa')),
@@ -214,66 +294,77 @@ class ChildPage extends StatelessWidget {
               );
               if (ok == true && context.mounted) {
                 Navigator.pop(context);
-                await store.deleteChild(childId);
+                await store.deleteMember(memberId);
               }
             },
           ),
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => openEventEditor(context, childId: childId, kind: EventKind.child),
+        onPressed: () => openEventEditor(context, memberId: memberId, kind: EventKind.family),
         icon: const Icon(Icons.add),
-        label: const Text('Thêm việc của bé'),
+        label: Text('Thêm việc của ${member.name}'),
       ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 0, 16, 96),
         children: [
-          Text(
-            'Sinh ${child.birthDate.day}/${child.birthDate.month}/${child.birthDate.year} · ${ageText(child.birthDate, now)}',
-            style: Theme.of(context).textTheme.bodyMedium,
-          ),
-          const SizedBox(height: 16),
-          if (others.isNotEmpty) ...[
-            Text('Việc của bé', style: Theme.of(context).textTheme.titleMedium),
-            const SizedBox(height: 8),
-            for (final e in others) EventTile(occurrence: Occurrence(e, e.startDate), showDate: true),
+          if (member.name != member.role.label || birth != null) ...[
+            Text(
+              [
+                if (member.name != member.role.label) member.role.label,
+                if (birth != null) '${birthText(birth)} · ${ageText(birth, now)}',
+              ].join(' · '),
+              style: Theme.of(context).textTheme.bodyMedium,
+            ),
             const SizedBox(height: 16),
           ],
-          Row(
-            children: [
-              Expanded(child: Text('Lịch tiêm chủng', style: Theme.of(context).textTheme.titleMedium)),
-              Text('$doneCount/${vaccines.length} mũi'),
-              IconButton(
-                icon: const Icon(Icons.add),
-                tooltip: 'Thêm mũi dịch vụ',
-                onPressed: () => openEventEditor(context, childId: childId, kind: EventKind.vaccine),
-              ),
-            ],
-          ),
-          Text(
-            'Lịch tham khảo theo chương trình Tiêm chủng mở rộng; hỏi lại trạm y tế để có ngày chính xác. '
-            'Đánh dấu mũi đã tiêm để không bị nhắc.',
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
+          Text('Việc của ${member.name}', style: Theme.of(context).textTheme.titleMedium),
           const SizedBox(height: 8),
-          for (final e in vaccines)
-            Card(
-              margin: const EdgeInsets.only(bottom: 6),
-              child: CheckboxListTile(
-                value: e.done,
-                onChanged: (v) => store.setDone(e, v ?? false),
-                controlAffinity: ListTileControlAffinity.leading,
-                title: Text(e.title.replaceFirst('${child.name}: ', ''),
-                    style: e.done ? const TextStyle(decoration: TextDecoration.lineThrough) : null),
-                subtitle: Text(_dueText(e.startDate, e.done, now)),
-                secondary: IconButton(
-                  icon: const Icon(Icons.edit_calendar_outlined),
-                  tooltip: 'Đổi ngày tiêm',
-                  onPressed: () => openEventEditor(context, event: e),
+          if (others.isEmpty)
+            Text(
+              'Chưa có việc nào. Thêm lịch khám, sinh nhật, ngày mừng thọ, việc đưa đón...',
+              style: Theme.of(context).textTheme.bodySmall,
+            )
+          else
+            for (final e in others) EventTile(occurrence: Occurrence(e, e.startDate), showDate: true),
+          const SizedBox(height: 16),
+          if (showVaccines) ...[
+            Row(
+              children: [
+                Expanded(child: Text('Lịch tiêm chủng', style: Theme.of(context).textTheme.titleMedium)),
+                Text('$doneCount/${vaccines.length} mũi'),
+                IconButton(
+                  icon: const Icon(Icons.add),
+                  tooltip: 'Thêm mũi dịch vụ',
+                  onPressed: () => openEventEditor(context, memberId: memberId, kind: EventKind.vaccine),
+                ),
+              ],
+            ),
+            Text(
+              'Lịch tham khảo theo chương trình Tiêm chủng mở rộng; hỏi lại trạm y tế để có ngày chính xác. '
+              'Đánh dấu mũi đã tiêm để không bị nhắc.',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            const SizedBox(height: 8),
+            for (final e in vaccines)
+              Card(
+                margin: const EdgeInsets.only(bottom: 6),
+                child: CheckboxListTile(
+                  value: e.done,
+                  onChanged: (v) => store.setDone(e, v ?? false),
+                  controlAffinity: ListTileControlAffinity.leading,
+                  title: Text(e.title.replaceFirst('${member.name}: ', ''),
+                      style: e.done ? const TextStyle(decoration: TextDecoration.lineThrough) : null),
+                  subtitle: Text(_dueText(e.startDate, e.done, now)),
+                  secondary: IconButton(
+                    icon: const Icon(Icons.edit_calendar_outlined),
+                    tooltip: 'Đổi ngày tiêm',
+                    onPressed: () => openEventEditor(context, event: e),
+                  ),
                 ),
               ),
-            ),
-          const SizedBox(height: 8),
+            const SizedBox(height: 8),
+          ],
           TextButton.icon(
             onPressed: () => openDayPage(context, now),
             icon: const Icon(Icons.today),

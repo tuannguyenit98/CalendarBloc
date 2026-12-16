@@ -28,9 +28,13 @@ void main() {
   testWidgets('Vẽ thử tờ lịch', (tester) async {
     await tester.runAsync(() async {
       const fonts = r'C:\Windows\Fonts';
-      await _loadFont(SheetFonts.number, ['$fonts\\impact.ttf']);
-      await _loadFont(SheetFonts.text, ['$fonts\\arial.ttf', '$fonts\\arialbd.ttf', '$fonts\\ariali.ttf']);
-      await _loadFont(SheetFonts.han, ['$fonts\\simsun.ttc']);
+      const mac = '/System/Library/Fonts/Supplemental';
+      await _loadFont(SheetFonts.number, ['$fonts\\impact.ttf', '$mac/Impact.ttf']);
+      await _loadFont(SheetFonts.text, [
+        '$fonts\\arial.ttf', '$fonts\\arialbd.ttf', '$fonts\\ariali.ttf', //
+        '$mac/Arial.ttf', '$mac/Arial Bold.ttf', '$mac/Arial Italic.ttf',
+      ]);
+      await _loadFont(SheetFonts.han, ['$fonts\\simsun.ttc', '$mac/Songti.ttc']);
 
       final out = Directory('build/preview')..createSync(recursive: true);
       const size = Size(1080, 2340);

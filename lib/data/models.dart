@@ -5,11 +5,14 @@ import 'dart:ui' show Color;
 enum EventKind {
   personal('Việc cá nhân'),
   gio('Giỗ, cúng lễ'),
-  child('Việc của con'),
+  family('Việc của người nhà'),
   vaccine('Tiêm chủng');
 
   const EventKind(this.label);
   final String label;
+
+  /// Đọc từ JSON; dữ liệu cũ lưu 'child' cho việc của con.
+  static EventKind fromName(String name) => name == 'child' ? family : values.byName(name);
 }
 
 enum Repeat {
@@ -65,7 +68,7 @@ class EventItem {
     required this.title,
     required this.kind,
     required this.startDate,
-    this.childId,
+    this.memberId,
     this.lunarDay,
     this.lunarMonth,
     this.lunarLeap = false,
@@ -81,7 +84,9 @@ class EventItem {
   final String id;
   String title;
   EventKind kind;
-  String? childId;
+
+  /// Người trong gia đình mà việc này thuộc về (null = cả nhà).
+  String? memberId;
 
   /// Ngày dương của lần đầu tiên.
   DateTime startDate;
@@ -116,7 +121,7 @@ class EventItem {
         'id': id,
         'title': title,
         'kind': kind.name,
-        'childId': childId,
+        'memberId': memberId,
         'startDate': dateKey(startDate),
         'lunarDay': lunarDay,
         'lunarMonth': lunarMonth,
@@ -133,8 +138,8 @@ class EventItem {
   factory EventItem.fromJson(Map<String, dynamic> j) => EventItem(
         id: j['id'] as String,
         title: j['title'] as String,
-        kind: EventKind.values.byName(j['kind'] as String),
-        childId: j['childId'] as String?,
+        kind: EventKind.fromName(j['kind'] as String),
+        memberId: (j['memberId'] ?? j['childId']) as String?,
         startDate: parseDateKey(j['startDate'] as String),
         lunarDay: j['lunarDay'] as int?,
         lunarMonth: j['lunarMonth'] as int?,
@@ -182,25 +187,57 @@ class DayNote {
       );
 }
 
-class Child {
-  Child({required this.id, required this.name, required this.birthDate, required this.color});
+/// Vai trò trong gia đình, theo thứ tự hiển thị (ông bà, bố mẹ, con, người khác).
+enum FamilyRole {
+  ongNoi('Ông nội', 'Ông bà'),
+  baNoi('Bà nội', 'Ông bà'),
+  ongNgoai('Ông ngoại', 'Ông bà'),
+  baNgoai('Bà ngoại', 'Ông bà'),
+  bo('Bố', 'Bố mẹ'),
+  me('Mẹ', 'Bố mẹ'),
+  con('Con', 'Các con'),
+  khac('Người thân khác', 'Người thân khác');
+
+  const FamilyRole(this.label, this.group);
+  final String label;
+
+  /// Tên nhóm trên tab Gia đình.
+  final String group;
+
+  bool get isChild => this == con;
+}
+
+class FamilyMember {
+  FamilyMember({
+    required this.id,
+    required this.name,
+    required this.color,
+    this.role = FamilyRole.con,
+    this.birthDate,
+  });
 
   final String id;
   String name;
-  DateTime birthDate;
+  FamilyRole role;
+
+  /// Bắt buộc với con (để tạo lịch tiêm), không bắt buộc với người lớn.
+  DateTime? birthDate;
   Color color;
 
   Map<String, dynamic> toJson() => {
         'id': id,
         'name': name,
-        'birthDate': dateKey(birthDate),
+        'role': role.name,
+        if (birthDate != null) 'birthDate': dateKey(birthDate!),
         'color': color.toARGB32(),
       };
 
-  factory Child.fromJson(Map<String, dynamic> j) => Child(
+  /// Dữ liệu cũ chỉ có hồ sơ con (không có 'role').
+  factory FamilyMember.fromJson(Map<String, dynamic> j) => FamilyMember(
         id: j['id'] as String,
         name: j['name'] as String,
-        birthDate: parseDateKey(j['birthDate'] as String),
+        role: FamilyRole.values.asNameMap()[j['role']] ?? FamilyRole.con,
+        birthDate: j['birthDate'] == null ? null : parseDateKey(j['birthDate'] as String),
         color: Color(j['color'] as int),
       );
 }

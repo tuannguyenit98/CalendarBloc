@@ -36,7 +36,10 @@ const List<VaccineDose> tcmrSchedule = [
 
 /// Tạo các nhắc tiêm cho một bé. Mũi đã qua ngày (trẻ lớn) được đánh dấu là
 /// đã tiêm để không nhắc dồn; bố mẹ bỏ đánh dấu nếu bé chưa tiêm.
-List<EventItem> vaccineEventsFor(Child child, String Function() newId, {DateTime? today}) {
+/// [child] phải có ngày sinh.
+List<EventItem> vaccineEventsFor(FamilyMember child, String Function() newId, {DateTime? today}) {
+  final birth = child.birthDate;
+  if (birth == null) throw ArgumentError('Cần ngày sinh của bé để tạo lịch tiêm');
   final now = dateOnly(today ?? DateTime.now());
   return [
     for (final dose in tcmrSchedule)
@@ -44,12 +47,12 @@ List<EventItem> vaccineEventsFor(Child child, String Function() newId, {DateTime
         id: newId(),
         title: '${child.name}: ${dose.name}',
         kind: EventKind.vaccine,
-        childId: child.id,
-        startDate: dose.dueDate(child.birthDate),
+        memberId: child.id,
+        startDate: dose.dueDate(birth),
         minutes: 8 * 60,
         remindBefore: const [1440, 60],
         sound: ReminderSound.chuongGio,
-        done: dose.dueDate(child.birthDate).isBefore(now),
+        done: dose.dueDate(birth).isBefore(now),
         note: 'Lịch tham khảo theo chương trình Tiêm chủng mở rộng. Hỏi lại trạm y tế để có ngày chính xác.',
       ),
   ];

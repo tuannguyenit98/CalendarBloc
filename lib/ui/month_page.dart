@@ -103,7 +103,7 @@ class _MonthPageState extends State<MonthPage> {
                     inMonth: d.month == first.month,
                     isToday: d == today,
                     occurrences: byDay[d] ?? const [],
-                    colorFor: (o) => store.childById(o.event.childId)?.color ?? _ink,
+                    colorFor: (o) => store.memberById(o.event.memberId)?.color ?? _ink,
                   ),
               ],
             ),

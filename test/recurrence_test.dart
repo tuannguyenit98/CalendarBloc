@@ -81,7 +81,7 @@ void main() {
   });
 
   test('Lịch tiêm tạo từ ngày sinh', () {
-    final child = Child(id: 'c', name: 'An', birthDate: DateTime(2026, 10, 1), color: const Color(0xFF000000));
+    final child = FamilyMember(id: 'c', name: 'An', birthDate: DateTime(2026, 10, 1), color: const Color(0xFF000000));
     var n = 0;
     final list = vaccineEventsFor(child, () => '${n++}', today: DateTime(2026, 12, 16));
     expect(list.length, tcmrSchedule.length);
@@ -97,12 +97,13 @@ void main() {
     final store = await AppStore.load(file: file);
     await store.addMung1RamReminders();
     await store.saveNote(DayNote(date: DateTime(2026, 12, 16), text: 'Mua hoa', items: [ChecklistItem('Hương')]));
-    await store.addChild(Child(id: 'c1', name: 'An', birthDate: DateTime(2026, 1, 1), color: const Color(0xFF123456)));
+    await store.addMember(
+        FamilyMember(id: 'c1', name: 'An', birthDate: DateTime(2026, 1, 1), color: const Color(0xFF123456)));
 
     final again = await AppStore.load(file: file);
     expect(again.events.where((e) => e.repeat == Repeat.monthlyLunar).length, 2);
     expect(again.noteFor(DateTime(2026, 12, 16)).items.single.text, 'Hương');
-    expect(again.children.single.color, const Color(0xFF123456));
+    expect(again.members.single.color, const Color(0xFF123456));
     expect(again.events.where((e) => e.kind == EventKind.vaccine).length, tcmrSchedule.length);
     await dir.delete(recursive: true);
   });

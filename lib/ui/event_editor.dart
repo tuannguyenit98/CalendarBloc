@@ -12,20 +12,20 @@ Future<void> openEventEditor(
   BuildContext context, {
   EventItem? event,
   DateTime? date,
-  String? childId,
+  String? memberId,
   EventKind? kind,
 }) {
   return Navigator.of(context).push(MaterialPageRoute(
-    builder: (_) => EventEditorPage(event: event, initialDate: date, childId: childId, kind: kind),
+    builder: (_) => EventEditorPage(event: event, initialDate: date, memberId: memberId, kind: kind),
   ));
 }
 
 class EventEditorPage extends StatefulWidget {
-  const EventEditorPage({super.key, this.event, this.initialDate, this.childId, this.kind});
+  const EventEditorPage({super.key, this.event, this.initialDate, this.memberId, this.kind});
 
   final EventItem? event;
   final DateTime? initialDate;
-  final String? childId;
+  final String? memberId;
   final EventKind? kind;
 
   @override
@@ -36,7 +36,7 @@ class _EventEditorPageState extends State<EventEditorPage> {
   late final TextEditingController _title;
   late final TextEditingController _note;
   late EventKind _kind;
-  String? _childId;
+  String? _memberId;
   late DateTime _date;
   int? _minutes;
   late Repeat _repeat;
@@ -47,14 +47,21 @@ class _EventEditorPageState extends State<EventEditorPage> {
 
   bool get _isNew => widget.event == null;
 
+  /// Người có thể gán cho việc này: cả nhà với việc người nhà, chỉ các con với tiêm chủng.
+  List<FamilyMember> _memberChoices(AppStore store) => switch (_kind) {
+        EventKind.family => store.sortedMembers,
+        EventKind.vaccine => store.sortedMembers.where((m) => m.role.isChild).toList(),
+        _ => const [],
+      };
+
   @override
   void initState() {
     super.initState();
     final e = widget.event;
     _title = TextEditingController(text: e?.title ?? '');
     _note = TextEditingController(text: e?.note ?? '');
-    _kind = e?.kind ?? widget.kind ?? (widget.childId != null ? EventKind.child : EventKind.personal);
-    _childId = e?.childId ?? widget.childId;
+    _kind = e?.kind ?? widget.kind ?? (widget.memberId != null ? EventKind.family : EventKind.personal);
+    _memberId = e?.memberId ?? widget.memberId;
     _date = dateOnly(e?.startDate ?? widget.initialDate ?? DateTime.now());
     _minutes = e != null ? e.minutes : 8 * 60;
     _repeat = e?.repeat ?? (_kind == EventKind.gio ? Repeat.yearlyLunar : Repeat.none);
@@ -121,7 +128,7 @@ class _EventEditorPageState extends State<EventEditorPage> {
     e
       ..title = title
       ..kind = _kind
-      ..childId = (_kind == EventKind.child || _kind == EventKind.vaccine) ? _childId : null
+      ..memberId = (_kind == EventKind.family || _kind == EventKind.vaccine) ? _memberId : null
       ..startDate = _date
       ..lunarDay = l.day
       ..lunarMonth = l.month
@@ -180,19 +187,24 @@ class _EventEditorPageState extends State<EventEditorPage> {
             initialValue: _kind,
             decoration: const InputDecoration(labelText: 'Loại'),
             items: [for (final k in EventKind.values) DropdownMenuItem(value: k, child: Text(k.label))],
-            onChanged: (k) => setState(() => _kind = k!),
+            onChanged: (k) => setState(() {
+              _kind = k!;
+              // Tiêm chủng chỉ dành cho các con.
+              if (_kind == EventKind.vaccine && store.memberById(_memberId)?.role.isChild != true) _memberId = null;
+            }),
           ),
-          if ((_kind == EventKind.child || _kind == EventKind.vaccine) && store.children.isNotEmpty) ...[
+          if (_memberChoices(store).isNotEmpty) ...[
             const SizedBox(height: 16),
             DropdownButtonFormField<String?>(
+              key: ValueKey(_kind),
               isExpanded: true,
-              initialValue: store.childById(_childId)?.id,
-              decoration: const InputDecoration(labelText: 'Của bé'),
+              initialValue: _memberChoices(store).any((m) => m.id == _memberId) ? _memberId : null,
+              decoration: InputDecoration(labelText: _kind == EventKind.vaccine ? 'Của bé' : 'Của ai'),
               items: [
                 const DropdownMenuItem<String?>(value: null, child: Text('Cả nhà')),
-                for (final c in store.children) DropdownMenuItem<String?>(value: c.id, child: Text(c.name)),
+                for (final m in _memberChoices(store)) DropdownMenuItem<String?>(value: m.id, child: Text(m.name)),
               ],
-              onChanged: (v) => setState(() => _childId = v),
+              onChanged: (v) => setState(() => _memberId = v),
             ),
           ],
           const SizedBox(height: 8),

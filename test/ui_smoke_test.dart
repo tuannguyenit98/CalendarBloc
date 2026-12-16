@@ -32,7 +32,8 @@ void main() {
   testWidgets('Bốn tab mở được', (tester) async {
     await tester.runAsync(() async {
       await store.addMung1RamReminders();
-      await store.addChild(Child(id: 'c', name: 'An', birthDate: DateTime(2026, 6, 1), color: const Color(0xFF378ADD)));
+      await store.addMember(
+          FamilyMember(id: 'c', name: 'An', birthDate: DateTime(2026, 6, 1), color: const Color(0xFF378ADD)));
     });
     await pumpApp(tester);
     expect(find.text('Lịch Bloc'), findsOneWidget);
@@ -46,7 +47,7 @@ void main() {
     expect(find.text('An'), findsOneWidget);
     await tester.tap(find.text('An'));
     await tester.pumpAndSettle();
-    expect(find.byType(ChildPage), findsOneWidget);
+    expect(find.byType(MemberPage), findsOneWidget);
     expect(find.text('Lịch tiêm chủng'), findsOneWidget);
     await tester.pageBack();
     await tester.pumpAndSettle();

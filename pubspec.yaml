@@ -38,6 +38,7 @@ dependencies:
   timezone: ^0.10.1
   flutter_timezone: ^5.1.1
   path_provider: ^2.1.5
+  image_picker: ^1.2.2
 
 dev_dependencies:
   flutter_test:

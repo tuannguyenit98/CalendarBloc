@@ -1,7 +1,7 @@
 # Lịch Bloc (bản MVP)
 
 App lịch âm dương cho gia đình: **tờ lịch bloc trên màn hình khóa tự đổi mỗi ngày lúc 0h**, nhắc nhở có âm thanh
-(lặp theo âm lịch), ghi chú theo ngày, hồ sơ con kèm lịch tiêm chủng.
+(lặp theo âm lịch), ghi chú theo ngày, hồ sơ cả nhà (ông bà, bố mẹ, con) kèm lịch tiêm chủng cho con.
 
 ## Tính năng
 
@@ -9,8 +9,8 @@ App lịch âm dương cho gia đình: **tờ lịch bloc trên màn hình khóa
 | --- | --- |
 | Hôm nay | Tờ lịch bloc; vuốt lên để xé sang ngày sau, vuốt xuống về hôm trước, chạm để lật mặt sau (việc + ghi chú) |
 | Lịch tháng | Ngày dương và âm, chấm màu ngày có việc, việc 14 ngày tới, thêm nhanh nhắc Mùng 1 và Rằm |
-| Gia đình | Hồ sơ từng bé (màu riêng), lịch tiêm chủng mở rộng tự tạo từ ngày sinh, đánh dấu đã tiêm |
-| Hình nền | Xem trước màn hình khóa, in nhắc nhở lên tờ lịch, chữ Hán, ca dao, vị trí, màu nền, tự đổi lúc 0h |
+| Gia đình | Ông bà, bố mẹ, các con, người thân (màu riêng, việc của từng người, ngày sinh kèm âm lịch); với con: lịch tiêm chủng mở rộng tự tạo từ ngày sinh, đánh dấu đã tiêm |
+| Hình nền | Xem trước màn hình khóa, in nhắc nhở lên tờ lịch, chữ Hán, ca dao, vị trí, màu nền hoặc ảnh nền của bạn (tờ lịch ghép lên ảnh, giữ nguyên hình nền), tự đổi lúc 0h |
 
 - Sự kiện lặp: không lặp, hằng ngày, hằng tuần, hằng tháng/năm theo dương hoặc âm lịch (xử lý tháng nhuận, tháng thiếu).
 - Nhắc trước: đúng giờ, 15 phút, 1 giờ, 1 ngày, 3 ngày. Âm báo: chuông gió, chuông chùa, mõ gỗ (tự tổng hợp
@@ -33,7 +33,7 @@ lib/
   sheet/sheet_painter.dart     Vẽ tờ lịch bằng Canvas (dùng chung cho xem trước và xuất ảnh)
   sheet/sheet_renderer.dart    Xuất PNG, vẽ sẵn ảnh 14 ngày tới vào thư mục sheets/
   sheet/quotes.dart            Ca dao, tục ngữ
-  data/models.dart             Sự kiện, ghi chú, con
+  data/models.dart             Sự kiện, ghi chú, người trong gia đình
   data/recurrence.dart         Ngày xảy ra của sự kiện lặp (dương/âm, tháng nhuận)
   data/vaccine_schedule.dart   Lịch tiêm chủng mở rộng (tham khảo)
   data/app_store.dart          Kho dữ liệu, lưu JSON

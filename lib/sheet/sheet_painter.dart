@@ -31,6 +31,7 @@ class SheetStyle {
     this.verticalBias = 0.45,
     this.showHan = true,
     this.showQuote = true,
+    this.photoPath,
   });
 
   /// Mực in ngày thường.
@@ -54,7 +55,19 @@ class SheetStyle {
   final bool showHan;
   final bool showQuote;
 
-  SheetStyle copyWith({bool? showHan, bool? showQuote, double? verticalBias, Color? background}) =>
+  /// Ảnh nền người dùng chọn (đường dẫn file). Có ảnh thì tờ lịch được ghép
+  /// lên ảnh này thay cho [background], để màn hình khóa giữ hình nền của họ.
+  /// Mỗi lần chọn ảnh mới, file có tên mới nên [cacheKey] cũng đổi.
+  final String? photoPath;
+
+  SheetStyle copyWith({
+    bool? showHan,
+    bool? showQuote,
+    double? verticalBias,
+    Color? background,
+    String? photoPath,
+    bool clearPhoto = false,
+  }) =>
       SheetStyle(
         ink: ink,
         redInk: redInk,
@@ -64,12 +77,13 @@ class SheetStyle {
         verticalBias: verticalBias ?? this.verticalBias,
         showHan: showHan ?? this.showHan,
         showQuote: showQuote ?? this.showQuote,
+        photoPath: clearPhoto ? null : photoPath ?? this.photoPath,
       );
 
   /// Chuỗi đại diện, dùng để biết ảnh đã vẽ sẵn có cần vẽ lại không.
   String get cacheKey => [
         ink.toARGB32(), redInk.toARGB32(), paper.toARGB32(), background.toARGB32(), //
-        widthFraction, verticalBias, showHan, showQuote,
+        widthFraction, verticalBias, showHan, showQuote, photoPath ?? '',
       ].join('_');
 }
 
@@ -77,12 +91,15 @@ class SheetStyle {
 const double _designW = 300;
 const double _designH = 420;
 
-/// Vẽ cả màn hình khóa: nền + tờ lịch.
+/// Vẽ cả màn hình khóa: nền (ảnh của người dùng hoặc màu đặc) + tờ lịch.
 class WallpaperPainter extends CustomPainter {
-  WallpaperPainter({required this.data, this.style = const SheetStyle()});
+  WallpaperPainter({required this.data, this.style = const SheetStyle(), this.photo});
 
   final SheetData data;
   final SheetStyle style;
+
+  /// Ảnh nền đã giải mã từ [SheetStyle.photoPath]. Null thì nền là màu đặc.
+  final ui.Image? photo;
 
   /// Vị trí tờ lịch trên một màn hình kích thước [screen].
   static Rect sheetRect(Size screen, SheetStyle style) {
@@ -101,7 +118,13 @@ class WallpaperPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    canvas.drawRect(Offset.zero & size, Paint()..color = style.background);
+    final photo = this.photo;
+    if (photo == null) {
+      canvas.drawRect(Offset.zero & size, Paint()..color = style.background);
+    } else {
+      // Phủ kín màn hình, cắt bớt phần thừa ở giữa, giống cách máy đặt hình nền.
+      paintImage(canvas: canvas, rect: Offset.zero & size, image: photo, fit: BoxFit.cover);
+    }
     final rect = sheetRect(size, style);
     canvas.save();
     canvas.translate(rect.left, rect.top);
@@ -113,7 +136,10 @@ class WallpaperPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(WallpaperPainter old) =>
-      old.data.date != data.date || old.style.cacheKey != style.cacheKey || !listEquals(old.data.reminders, data.reminders);
+      old.data.date != data.date ||
+      old.style.cacheKey != style.cacheKey ||
+      old.photo != photo ||
+      !listEquals(old.data.reminders, data.reminders);
 }
 
 /// Chỉ vẽ tờ lịch (không nền màn hình khóa), căn giữa trong khung [size].
@@ -233,41 +259,170 @@ class _SheetDrawer {
     }
   }
 
+  /// Hoa văn góc kiểu lịch bloc in: dây leo uốn lượn dọc mép, lá mây nhỏ mọc hai bên,
+  /// cụm mây ở góc và tay ngang có móc cuộn. Bên trái cao hơn, bên phải thấp hơn một chút.
   void _drawOrnaments() {
-    final p = Paint()
-      ..color = ink
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.6
-      ..strokeCap = StrokeCap.round;
-    final leaf = Paint()..color = ink;
+    const k = 1.25;
+    c.save();
+    c.translate(5, 7);
+    c.scale(k, k);
+    _cornerOrnament(142 / k);
+    c.restore();
+    c.save();
+    c.translate(_designW - 5, 30);
+    c.scale(-k, k);
+    _cornerOrnament(162 / k);
+    c.restore();
+  }
 
-    void corner() {
-      final path = Path()
-        ..moveTo(14, 84)
-        ..cubicTo(10, 54, 20, 28, 58, 14)
-        ..moveTo(58, 14)
-        ..cubicTo(48, 24, 52, 34, 40, 34)
-        ..cubicTo(30, 34, 31, 22, 40, 22)
-        ..moveTo(14, 84)
-        ..cubicTo(26, 76, 22, 62, 30, 58)
-        ..cubicTo(38, 55, 40, 66, 32, 67)
-        ..moveTo(17, 58)
-        ..cubicTo(26, 52, 24, 44, 30, 42);
-      c.drawPath(path, p);
-      for (final o in const [Offset(22, 40), Offset(15, 66), Offset(40, 18)]) {
-        c.drawOval(Rect.fromCenter(center: o, width: 6, height: 3.2), leaf);
+  /// Một hoa văn góc hình chữ L, gốc ở góc trên: x hướng vào trong tờ lịch, y hướng xuống.
+  /// [length] là chiều dài nhánh dọc.
+  void _cornerOrnament(double length) {
+    final l = length;
+
+    // Tay ngang: dây lượn sóng vươn vào trong, cuối có móc cuộn.
+    final arm = Path()
+      ..moveTo(9, 13)
+      ..cubicTo(17, 3, 26, 14, 35, 8)
+      ..cubicTo(40, 4, 46, 4, 46, 10);
+    _ribbon(arm, 2.8, 1.8);
+    _ribbon(_spiral(const Offset(43, 11.5), 3.4, startAngle: -0.3, turns: 1.3), 1.8, 0.5);
+    _comma(const Offset(23, 9), 4.5, math.pi * 0.45, width: 3.6);
+    _cloudLeaf(const Offset(29, 10.5), math.pi * 0.3, 7.5);
+    _comma(const Offset(36, 7), 3.0, -math.pi * 0.6, width: 2.6, clockwise: false);
+
+    // Hai dây leo đan nhau chạy dọc mép (dây chính và dây phụ lệch pha).
+    final step = (l - 14) / 4;
+    final main = Path()..moveTo(9, 13);
+    final thin = Path()..moveTo(12, 20);
+    for (var k = 0; k < 4; k++) {
+      final y = 13 + k * step;
+      final dx = k.isEven ? 1.0 : -1.0;
+      main.cubicTo(9 - 9 * dx, y + step * 0.35, 9 + 9 * dx, y + step * 0.65, 9, y + step);
+      if (k < 3) thin.cubicTo(11 + 8 * dx, y + 7 + step * 0.35, 11 - 8 * dx, y + 7 + step * 0.65, 11, y + 7 + step);
+    }
+    _ribbon(main, 2.8, 1.8);
+    _ribbon(thin, 1.4, 0.8);
+
+    // Cụm mây ở góc: hai móc cuộn to ôm một cụm lá.
+    _comma(const Offset(14, 9), 5.5, math.pi * 1.1, width: 4.2);
+    _comma(const Offset(8, 21), 4.5, math.pi * 1.6, width: 3.6, clockwise: false);
+    _cloudLeaf(const Offset(13, 15), math.pi * 0.27, 12);
+
+    // Dọc dây: móc cuộn và lá mây xen hai bên, bên trong to hơn.
+    for (var k = 0; k < 4; k++) {
+      final y = 13 + (k + 0.5) * step;
+      final r = 5.2 - k * 0.5;
+      if (k.isEven) {
+        _comma(Offset(13, y - 4), r, -math.pi * 0.35, width: 4.0);
+        _cloudLeaf(Offset(13, y + 2), math.pi * 0.22, 9.5 - k * 0.6);
+        _comma(Offset(6, y + 6), r * 0.7, math.pi * 0.9, width: 2.8, clockwise: false);
+      } else {
+        _comma(Offset(5, y - 4), r * 0.75, math.pi * 1.2, width: 3.0, clockwise: false);
+        _cloudLeaf(Offset(12, y + 1), math.pi * 0.1, 8 - k * 0.5);
+        _comma(Offset(13, y + 8), r * 0.8, -math.pi * 0.2, width: 3.2);
       }
     }
 
-    c.save();
-    c.translate(6, 6);
-    corner();
-    c.restore();
-    c.save();
-    c.translate(_designW - 6, 6);
-    c.scale(-1, 1);
-    corner();
-    c.restore();
+    // Đuôi: móc cuộn vào trong và một lá nhỏ.
+    _ribbon(_spiral(Offset(13.5, l - 2), 4.5, startAngle: math.pi, turns: 1.3, clockwise: false), 1.9, 0.5);
+    _leaf(Offset(9, l - 4), Offset(2, l + 6), 3.5, curl: -1, vein: false);
+  }
+
+  /// Móc cuộn hình dấu phẩy: đầu tròn mập ở [head], đuôi thuôn và cuộn tròn,
+  /// hướng ra theo góc [angle] (radian), bán kính cuộn [r].
+  void _comma(Offset head, double r, double angle, {double width = 3.5, bool clockwise = true}) {
+    final center = head - Offset(math.cos(angle), math.sin(angle)) * r;
+    _ribbon(_spiral(center, r, startAngle: angle, turns: 1.05, clockwise: clockwise), width, 0.5);
+  }
+
+  /// Cụm ba lá mây mập tỏa từ [at] theo hướng [angle] (radian), lá giữa dài [size].
+  void _cloudLeaf(Offset at, double angle, double size) {
+    Offset dir(double a) => Offset(math.cos(a), math.sin(a));
+    _leaf(at, at + dir(angle) * size, size * 0.5, curl: 1, vein: false);
+    _leaf(at, at + dir(angle - 0.8) * size * 0.68, size * 0.36, curl: -1, vein: false);
+    _leaf(at, at + dir(angle + 0.8) * size * 0.68, size * 0.36, curl: 1, vein: false);
+  }
+
+  /// Vẽ dải băng thuôn dần dọc theo [path] (rộng [w0] ở đầu, [w1] ở cuối).
+  /// [hollow] khoét lõi màu giấy để giống nét khắc của hoa văn in.
+  void _ribbon(Path path, double w0, double w1, {bool hollow = false}) {
+    final fill = Paint()..color = ink;
+    final core = Paint()..color = style.paper;
+    for (final m in path.computeMetrics()) {
+      Path band(double scale) {
+        final left = <Offset>[], right = <Offset>[];
+        final n = math.max(12, (m.length / 1.2).ceil());
+        for (var i = 0; i <= n; i++) {
+          final t = i / n;
+          final tan = m.getTangentForOffset(m.length * t);
+          if (tan == null) continue;
+          final half = (w0 + (w1 - w0) * t) * scale / 2;
+          final normal = Offset(-tan.vector.dy, tan.vector.dx);
+          left.add(tan.position + normal * half);
+          right.add(tan.position - normal * half);
+        }
+        return Path()..addPolygon([...left, ...right.reversed], true);
+      }
+
+      c.drawPath(band(1), fill);
+      // Đầu tròn để nét liền mạch như vẽ bút.
+      final start = m.getTangentForOffset(0)!.position;
+      c.drawCircle(start, w0 / 2, fill);
+      if (hollow) c.drawPath(band(0.36), core);
+    }
+  }
+
+  /// Đường xoắn ốc bắt đầu ở bán kính [r] (góc [startAngle]) và cuộn dần vào tâm [center].
+  Path _spiral(Offset center, double r, {double startAngle = 0, double turns = 1.5, bool clockwise = true}) {
+    final path = Path();
+    const steps = 48;
+    final dir = clockwise ? 1.0 : -1.0;
+    for (var i = 0; i <= steps; i++) {
+      final t = i / steps;
+      final a = startAngle + dir * t * turns * 2 * math.pi;
+      final rr = r * (1 - 0.82 * t);
+      final p = center + Offset(math.cos(a), math.sin(a)) * rr;
+      i == 0 ? path.moveTo(p.dx, p.dy) : path.lineTo(p.dx, p.dy);
+    }
+    return path;
+  }
+
+  /// Lá cong từ [base] tới [tip], bụng rộng [width]; [curl] là chiều cong của chóp lá (1 hoặc -1).
+  /// Có gân lá màu giấy ở giữa cho giống nét in.
+  void _leaf(Offset base, Offset tip, double width, {double curl = 1, bool vein = true}) {
+    final d = tip - base;
+    final n = Offset(-d.dy, d.dx) / d.distance;
+    final belly = n * width * curl;
+    final leaf = Path()
+      ..moveTo(base.dx, base.dy)
+      ..cubicTo(
+        (base + d * 0.25 + belly).dx, (base + d * 0.25 + belly).dy,
+        (base + d * 0.8 + belly * 0.9).dx, (base + d * 0.8 + belly * 0.9).dy,
+        tip.dx, tip.dy,
+      )
+      ..cubicTo(
+        (base + d * 0.7 - belly * 0.15).dx, (base + d * 0.7 - belly * 0.15).dy,
+        (base + d * 0.3 - belly * 0.35).dx, (base + d * 0.3 - belly * 0.35).dy,
+        base.dx, base.dy,
+      )
+      ..close();
+    c.drawPath(leaf, Paint()..color = ink);
+    if (!vein) return;
+    final veinPath = Path()
+      ..moveTo((base + d * 0.15).dx, (base + d * 0.15).dy)
+      ..quadraticBezierTo(
+        (base + d * 0.5 + belly * 0.45).dx, (base + d * 0.5 + belly * 0.45).dy,
+        (base + d * 0.82 + belly * 0.3).dx, (base + d * 0.82 + belly * 0.3).dy,
+      );
+    c.drawPath(
+      veinPath,
+      Paint()
+        ..color = style.paper
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = math.max(0.5, width * 0.14)
+        ..strokeCap = StrokeCap.round,
+    );
   }
 
   // ---------- Chữ ----------
@@ -285,6 +440,8 @@ class _SheetDrawer {
       maxWidth: 230,
       centerVertically: true,
       height: 1.0,
+      // Kéo hai chữ số lại gần nhau như số in trên lịch bloc.
+      letterSpacing: -9,
     );
   }
 
@@ -386,6 +543,9 @@ class _SheetDrawer {
         fontWeight: weight,
         height: height,
         fontStyle: italic ? FontStyle.italic : FontStyle.normal,
+        // Số ngày to: dùng chữ số rộng hẹp theo nét (số 1 hẹp hơn số 6), tránh khe hở
+        // giữa hai chữ số khi font mặc định có chữ số cùng bề rộng (như Roboto).
+        fontFeatures: family == SheetFonts.number ? const [FontFeature.proportionalFigures()] : null,
       );
 
   /// Vẽ một dòng chữ. [x] là tâm (center), mép trái (left) hoặc mép phải (right)
@@ -403,14 +563,17 @@ class _SheetDrawer {
     double height = 1.15,
     bool italic = false,
     bool centerVertically = false,
+    double? letterSpacing,
   }) {
     final tp = TextPainter(
-      text: TextSpan(text: s, style: _style(size, family, weight, height, italic)),
+      text: TextSpan(text: s, style: _style(size, family, weight, height, italic).copyWith(letterSpacing: letterSpacing)),
       textDirection: TextDirection.ltr,
       maxLines: 1,
     )..layout();
-    final sx = (maxWidth != null && tp.width > maxWidth) ? maxWidth / tp.width : 1.0;
-    final w = tp.width * sx;
+    // Khoảng cách chữ cũng bị cộng sau chữ cuối; bỏ phần đó để căn giữa đúng.
+    final textW = tp.width - (letterSpacing ?? 0);
+    final sx = (maxWidth != null && textW > maxWidth) ? maxWidth / textW : 1.0;
+    final w = textW * sx;
     final left = switch (align) {
       TextAlign.left || TextAlign.start => x,
       TextAlign.right || TextAlign.end => x - w,
@@ -442,10 +605,11 @@ class _SheetDrawer {
 }
 
 /// Vẽ màn hình khóa có tờ lịch thành ảnh PNG kích thước [sizePx] (pixel thật).
-Future<ui.Image> renderWallpaperImage(SheetData data, Size sizePx, {SheetStyle style = const SheetStyle()}) {
+Future<ui.Image> renderWallpaperImage(SheetData data, Size sizePx,
+    {SheetStyle style = const SheetStyle(), ui.Image? photo}) {
   final recorder = ui.PictureRecorder();
   final canvas = Canvas(recorder, Offset.zero & sizePx);
-  WallpaperPainter(data: data, style: style).paint(canvas, sizePx);
+  WallpaperPainter(data: data, style: style, photo: photo).paint(canvas, sizePx);
   final picture = recorder.endRecording();
   return picture.toImage(sizePx.width.round(), sizePx.height.round()).whenComplete(picture.dispose);
 }

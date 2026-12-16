@@ -1,8 +1,10 @@
 // Tab "Hình nền": xem trước màn hình khóa, chỉnh kiểu tờ lịch, đặt hình nền.
 
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../data/models.dart';
 import '../platform/platform_bridge.dart';
@@ -26,6 +28,10 @@ class _WallpaperPageState extends State<WallpaperPage> {
   String? _status;
   double? _bias;
 
+  /// Ảnh nền đã giải mã để xem trước, và đường dẫn của nó.
+  ui.Image? _photo;
+  String? _photoFor;
+
   @override
   void initState() {
     super.initState();
@@ -33,6 +39,46 @@ class _WallpaperPageState extends State<WallpaperPage> {
       PlatformBridge.isDailyEnabled().then((v) {
         if (mounted) setState(() => _dailyEnabled = v);
       });
+    }
+  }
+
+  @override
+  void dispose() {
+    _photo?.dispose();
+    super.dispose();
+  }
+
+  /// Nạp lại ảnh xem trước khi người dùng đổi hoặc bỏ ảnh nền.
+  void _syncPreviewPhoto(SheetStyle style) {
+    if (style.photoPath == _photoFor) return;
+    _photoFor = style.photoPath;
+    loadSheetPhoto(style).then((img) {
+      if (!mounted || _photoFor != style.photoPath) {
+        img?.dispose();
+        return;
+      }
+      setState(() {
+        _photo?.dispose();
+        _photo = img;
+      });
+    });
+  }
+
+  Future<void> _pickPhoto() async {
+    final store = StoreScope.read(context);
+    try {
+      // Giới hạn kích thước để vẽ nhanh và đỡ tốn bộ nhớ; vẫn nét hơn màn hình điện thoại.
+      final picked = await ImagePicker().pickImage(
+        source: ImageSource.gallery,
+        maxWidth: 3000,
+        maxHeight: 3000,
+        imageQuality: 92,
+      );
+      if (picked == null) return;
+      await store.setSheetPhoto(picked.path);
+      if (mounted) setState(() => _status = 'Đã chọn ảnh nền. Bấm "Đặt làm hình nền" để áp dụng ngay.');
+    } catch (e) {
+      if (mounted) setState(() => _status = 'Không chọn được ảnh: $e');
     }
   }
 
@@ -118,6 +164,8 @@ class _WallpaperPageState extends State<WallpaperPage> {
     final today = dateOnly(DateTime.now());
     final previewStyle = _bias == null ? style : style.copyWith(verticalBias: _bias);
     final data = SheetData.forDate(today, reminders: store.sheetRemindersFor(today));
+    _syncPreviewPhoto(style);
+    final hasPhoto = style.photoPath != null;
 
     return Scaffold(
       appBar: AppBar(title: const Text('Hình nền màn hình khóa')),
@@ -134,7 +182,7 @@ class _WallpaperPageState extends State<WallpaperPage> {
               clipBehavior: Clip.antiAlias,
               child: AspectRatio(
                 aspectRatio: 9 / 19.5,
-                child: CustomPaint(painter: WallpaperPainter(data: data, style: previewStyle)),
+                child: CustomPaint(painter: WallpaperPainter(data: data, style: previewStyle, photo: _photo)),
               ),
             ),
           ),
@@ -167,27 +215,46 @@ class _WallpaperPageState extends State<WallpaperPage> {
             ),
           ),
           ListTile(
-            title: const Text('Màu nền'),
-            subtitle: Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: Wrap(
-                spacing: 10,
-                children: [
-                  for (final c in _backgrounds)
-                    GestureDetector(
-                      onTap: () => store.setSheetStyle(style.copyWith(background: c)),
-                      child: CircleAvatar(
-                        radius: 16,
-                        backgroundColor: c,
-                        child: c.toARGB32() == style.background.toARGB32()
-                            ? Icon(Icons.check, size: 18, color: c.computeLuminance() > 0.5 ? Colors.black : Colors.white)
-                            : null,
-                      ),
-                    ),
-                ],
-              ),
+            title: const Text('Ảnh nền'),
+            subtitle: Text(hasPhoto
+                ? 'Tờ lịch được đặt lên ảnh của bạn, phần còn lại giữ nguyên ảnh.'
+                : 'Chọn ảnh đang làm hình nền để giữ nguyên nó, chỉ thêm tờ lịch lên trên.'),
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (hasPhoto)
+                  IconButton(
+                    tooltip: 'Bỏ ảnh, dùng màu nền',
+                    icon: const Icon(Icons.delete_outline),
+                    onPressed: store.clearSheetPhoto,
+                  ),
+                TextButton(onPressed: _pickPhoto, child: Text(hasPhoto ? 'Đổi ảnh' : 'Chọn ảnh')),
+              ],
             ),
           ),
+          if (!hasPhoto)
+            ListTile(
+              title: const Text('Màu nền'),
+              subtitle: Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Wrap(
+                  spacing: 10,
+                  children: [
+                    for (final c in _backgrounds)
+                      GestureDetector(
+                        onTap: () => store.setSheetStyle(style.copyWith(background: c)),
+                        child: CircleAvatar(
+                          radius: 16,
+                          backgroundColor: c,
+                          child: c.toARGB32() == style.background.toARGB32()
+                              ? Icon(Icons.check, size: 18, color: c.computeLuminance() > 0.5 ? Colors.black : Colors.white)
+                              : null,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
           const SizedBox(height: 8),
           if (Platform.isAndroid) ...[
             FilledButton.icon(
